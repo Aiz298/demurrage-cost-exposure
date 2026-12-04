@@ -621,9 +621,17 @@ footer p { max-width: none; }
       <div class="chart" id="tornado"></div>
       <p class="note">Bars show the total net result for all 420 calls at the low and high end of each range. The centre line is the baseline (−$1,058,507).</p>
     </div>
+    <div class="card">
+      <h3>How the total moves as each term changes</h3>
+      <div class="legend">
+        <span class="k"><span class="lg-line" style="background:var(--des);height:4px"></span>Allowed laytime</span>
+        <span class="k"><span class="lg-line" style="height:4px"></span>Demurrage rate</span>
+        <span class="k">Hover over the chart to see the totals.</span>
+      </div>
+      <div class="chart" id="spider"></div>
+      <p class="note" id="spiderNote"></p>
+    </div>
 
-    <p class="note">The four charts below share the same vertical scale, so the steepness of each line can be compared directly.</p>
-    <div class="sweeps" id="sweeps"></div>
   </div>
   </div>
 </section>
@@ -1025,13 +1033,13 @@ function breakEven(key, a, b) {
 }
 
 (function tornado() {
-  var rows = LEVERS.map(function (L) { var a = totalAt(L.key, L.lo), b = totalAt(L.key, L.hi); return { L: L, a: a, b: b, span: Math.abs(b - a) }; })
+  var rows = LEVERS.filter(function (L) { return L.key === "lm" || L.key === "drm"; }).map(function (L) { var a = totalAt(L.key, L.lo), b = totalAt(L.key, L.hi); return { L: L, a: a, b: b, span: Math.abs(b - a) }; })
     .sort(function (p, q) { return q.span - p.span; });
   var W = 960, Lw = 250, R = 30, T = 10, rowH = 52, B = 34, H = T + rowH * rows.length + B;
   var s = newSvg(document.getElementById("tornado"), W, H, "Tornado chart of contract terms");
   var lo = Math.min.apply(null, rows.map(function (r) { return Math.min(r.a, r.b); }).concat([BS.total, 0]));
   var hi = Math.max.apply(null, rows.map(function (r) { return Math.max(r.a, r.b); }).concat([BS.total, 0]));
-  var pad = (hi - lo) * 0.12, tk = ticks(lo - pad, hi + pad, 7);
+  var pad = (hi - lo) * 0.12, tk = ticks(lo - pad, hi + pad * 2.5, 7);
   var d0 = Math.min(lo - pad, tk[0]), d1 = Math.max(hi + pad, tk[tk.length - 1]);
   var x = scale(d0, d1, Lw, W - R);
   tk.forEach(function (t) {
@@ -1055,59 +1063,61 @@ function breakEven(key, a, b) {
   el("line", { x1: x(BS.total), x2: x(BS.total), y1: T - 4, y2: T + rowH * rows.length, stroke: css("--ink"), "stroke-width": 1.5 }, s);
 })();
 
-(function sweeps() {
-  var box = document.getElementById("sweeps");
-  var XLAB = { lm: "Allowed laytime multiplier (1.00\u00d7 = contract)", lo: "Hours added to every call's allowed laytime",
-    drm: "Demurrage rate multiplier (1.00\u00d7 = contract)", ratio: "Despatch rate as % of demurrage rate (50% = contract)" };
-  var DATA = LEVERS.map(function (L) {
-    var xs = [];
-    for (var v = L.sweep[0]; v <= L.sweep[1] + 1e-9; v += L.sweep[2]) xs.push(Math.round(v * 1000) / 1000);
-    return { xs: xs, ys: xs.map(function (v) { return totalAt(L.key, v); }) };
+// ---------- spider chart: both terms on one % axis
+(function spider() {
+  var steps = []; for (var p = -20; p <= 20.001; p += 2.5) steps.push(Math.round(p * 10) / 10);
+  var series = [
+    { key: "lm", name: "Allowed laytime", col: css("--des"), ys: steps.map(function (p) { return totalAt("lm", 1 + p / 100); }) },
+    { key: "drm", name: "Demurrage rate", col: css("--accent"), ys: steps.map(function (p) { return totalAt("drm", 1 + p / 100); }) }
+  ];
+  var be = breakEven("lm", 1, 1.3), bePct = (be - 1) * 100;
+  var W = 960, H = 380, L = 92, R = 24, T = 20, B = 56;
+  var s = newSvg(document.getElementById("spider"), W, H, "Line chart: total net result as allowed laytime and the demurrage rate each change from −20% to +20%. Laytime is steep and crosses break-even at +" + bePct.toFixed(1) + "%; the rate line is almost flat.");
+  var all = [0]; series.forEach(function (sr) { all = all.concat(sr.ys); });
+  var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+  var tk = ticks(lo, hi, 6), y0 = Math.min(lo, tk[0]), y1 = Math.max(hi, tk[tk.length - 1]);
+  var x = scale(-20, 20, L, W - R), y = scale(y0, y1, H - B, T);
+  el("rect", { x: L, y: y(0), width: W - R - L, height: y(y0) - y(0), fill: css("--dem"), opacity: 0.06 }, s);
+  el("rect", { x: L, y: y(y1), width: W - R - L, height: y(0) - y(y1), fill: css("--des"), opacity: 0.06 }, s);
+  tk.forEach(function (t) {
+    el("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: t === 0 ? css("--ink2") : css("--line"), "stroke-dasharray": t === 0 ? "6 4" : "" }, s);
+    el("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end", "font-size": 12 }, s, t === 0 ? "$0" : moneyK(t));
   });
-  var all = [0];                                   // one y-scale for all four charts, so slopes compare fairly
-  DATA.forEach(function (d) { all = all.concat(d.ys); });
-  var GLO = Math.min.apply(null, all), GHI = Math.max.apply(null, all);
-  LEVERS.forEach(function (L, li) {
-    var xs = DATA[li].xs, ys = DATA[li].ys;
-    var be = breakEven(L.key, L.sweep[0], L.sweep[1]);
-    var card = document.createElement("div"); card.className = "card";
-    var title = document.createElement("h3"); title.textContent = L.name; card.appendChild(title);
-    var c = document.createElement("div"); c.className = "chart"; card.appendChild(c);
-    var note = document.createElement("p"); note.className = "note";
-    if (be !== null) {
-      note.textContent = "Break-even at " + (L.key === "lo" ? "+" + be.toFixed(1) + " h per call" : be.toFixed(3) + "× (" + pct(be - 1) + " more laytime)") + ".";
-    } else {
-      var d = ys[ys.length - 1] - ys[0];
-      note.textContent = "Across this range the total moves by " + money(Math.abs(d)) + ". It never reaches break-even.";
-    }
-    card.appendChild(note); box.appendChild(card);
-
-    var W = 520, H = 290, Lp = 92, R = 18, T = 14, B = 52;
-    var s = newSvg(c, W, H, L.name + " sweep");
-    s.style.minWidth = "0";
-    var lo = GLO, hi = GHI;
-    var tk = ticks(lo, hi, 6), y0 = Math.min(lo, tk[0]), y1 = Math.max(hi, tk[tk.length - 1]);
-    var y = scale(y0, y1, H - B, T), x = scale(xs[0], xs[xs.length - 1], Lp, W - R);
-    el("rect", { x: Lp, y: y(0), width: W - R - Lp, height: y(y0) - y(0), fill: css("--dem"), opacity: 0.06 }, s);
-    el("rect", { x: Lp, y: y(y1), width: W - R - Lp, height: y(0) - y(y1), fill: css("--des"), opacity: 0.06 }, s);
-    tk.forEach(function (t) {
-      el("line", { x1: Lp, x2: W - R, y1: y(t), y2: y(t), stroke: t === 0 ? css("--ink2") : css("--line") }, s);
-      el("text", { x: Lp - 6, y: y(t) + 4, "text-anchor": "end", "font-size": 13 }, s, moneyK(t));
-    });
-    var step = Math.max(1, Math.round(xs.length / 6));
-    xs.forEach(function (v, i) {
-      if (i % step === 0 || i === xs.length - 1) el("text", { x: x(v), y: H - B + 18, "text-anchor": "middle", "font-size": 13 }, s, L.fmt(v));
-    });
-    el("polyline", { points: xs.map(function (v, i) { return x(v) + "," + y(ys[i]); }).join(" "), fill: "none", stroke: css("--accent"), "stroke-width": 2.5, "stroke-linejoin": "round" }, s);
-    el("circle", { cx: x(L.base), cy: y(BS.total), r: 5.5, fill: css("--surface"), stroke: css("--ink"), "stroke-width": 2 }, s);
-    el("text", { x: x(L.base) + (L.key === "ratio" ? -9 : 9), y: y(BS.total) + (L.key === "drm" ? -10 : 18), "font-size": 11.5, "text-anchor": L.key === "ratio" ? "end" : "start", fill: css("--ink") }, s, "baseline");
-    if (be !== null) {
-      el("line", { x1: x(be), x2: x(be), y1: T, y2: H - B, stroke: css("--des"), "stroke-dasharray": "4 3", "stroke-width": 1.5 }, s);
-      el("circle", { cx: x(be), cy: y(0), r: 4.5, fill: css("--des") }, s);
-    }
-    el("text", { x: (Lp + W - R) / 2, y: H - 8, "text-anchor": "middle", "font-size": 12.5 }, s, XLAB[L.key]);
-    el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", "font-size": 12.5, transform: "rotate(-90 14 " + ((T + H - B) / 2) + ")" }, s, "Total net result, all 420 calls");
+  [-20, -10, 0, 10, 20].forEach(function (p) {
+    el("text", { x: x(p), y: H - B + 20, "text-anchor": "middle", "font-size": 12 }, s, (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p) + "%" + (p === 0 ? " (contract)" : ""));
   });
+  el("text", { x: (L + W - R) / 2, y: H - 8, "text-anchor": "middle", "font-size": 12 }, s, "Change from the contract term");
+  el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", "font-size": 12, transform: "rotate(-90 14 " + ((T + H - B) / 2) + ")" }, s, "Total net result, all 420 calls");
+  el("line", { x1: x(0), x2: x(0), y1: T, y2: H - B, stroke: css("--line") }, s);
+  series.forEach(function (sr) {
+    el("polyline", { points: steps.map(function (p, i) { return x(p) + "," + y(sr.ys[i]); }).join(" "), fill: "none", stroke: sr.col, "stroke-width": 3, "stroke-linejoin": "round" }, s);
+  });
+  var last = steps.length - 1;
+  el("text", { x: x(20) - 4, y: y(series[0].ys[last]) - 10, "text-anchor": "end", "font-size": 13, "font-weight": 600, fill: css("--des") }, s, "Allowed laytime");
+  el("text", { x: x(20) - 4, y: y(series[1].ys[last]) + 22, "text-anchor": "end", "font-size": 13, "font-weight": 600, fill: css("--accent") }, s, "Demurrage rate");
+  el("circle", { cx: x(bePct), cy: y(0), r: 6, fill: css("--des") }, s);
+  el("text", { x: x(bePct) - 10, y: y(0) - 12, "text-anchor": "end", "font-size": 12.5, "font-weight": 600, fill: css("--des") }, s, "break-even at +" + bePct.toFixed(1) + "%");
+  el("circle", { cx: x(0), cy: y(BS.total), r: 6, fill: css("--surface"), stroke: css("--ink"), "stroke-width": 2 }, s);
+  el("text", { x: x(0) + 10, y: y(BS.total) + 22, "font-size": 12.5, "font-weight": 600, fill: css("--ink") }, s, "today " + moneyK(BS.total));
+  // hover: nearest step shows both totals
+  var guide = el("line", { x1: 0, x2: 0, y1: T, y2: H - B, stroke: css("--ink2"), "stroke-dasharray": "3 3", opacity: 0 }, s);
+  var dots = series.map(function (sr) { return el("circle", { r: 5, fill: sr.col, opacity: 0 }, s); });
+  var hit = el("rect", { x: L, y: T, width: W - R - L, height: H - B - T, fill: "transparent" }, s);
+  hit.addEventListener("pointermove", function (e) {
+    var box = s.getBoundingClientRect(), vx = (e.clientX - box.left) / box.width * W;
+    var i = Math.max(0, Math.min(last, Math.round((vx - L) / (W - R - L) * last))), p = steps[i];
+    guide.setAttribute("x1", x(p)); guide.setAttribute("x2", x(p)); guide.setAttribute("opacity", 1);
+    dots.forEach(function (d, k) { d.setAttribute("cx", x(p)); d.setAttribute("cy", y(series[k].ys[i])); d.setAttribute("opacity", 1); });
+    var h = '<b class="t">' + (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p) + "% change" + (p === 0 ? " (contract)" : "") + "</b>";
+    series.forEach(function (sr) { h += '<div class="r on"><span>' + sr.name + "</span><span>" + money(sr.ys[i]) + "</span></div>"; });
+    TIP.innerHTML = h; TIP.style.display = "block";
+    var w = TIP.offsetWidth, tx = e.clientX + 16, ty = e.clientY + 16;
+    if (tx + w > window.innerWidth - 8) tx = e.clientX - w - 16;
+    TIP.style.left = tx + "px"; TIP.style.top = ty + "px";
+  });
+  hit.addEventListener("pointerleave", function () { hideTip(); guide.setAttribute("opacity", 0); dots.forEach(function (d) { d.setAttribute("opacity", 0); }); });
+  document.getElementById("spiderNote").textContent = "Both terms are moved by the same percentage from the contract, one at a time, with the time each vessel used held fixed. "
+    + "The steeper the line, the more that term matters: only allowed laytime reaches break-even, at +" + bePct.toFixed(1) + "%.";
 })();
 
 // ---------- what-if panel
