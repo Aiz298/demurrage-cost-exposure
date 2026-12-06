@@ -39,6 +39,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { scroll-behavior: smooth; scroll-padding-top: 64px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--f-body); }
@@ -175,6 +176,24 @@ details.more summary { cursor: pointer; padding: 16px 0; font-weight: 600; }
 details.more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.more[open] { padding-bottom: 22px; }
 details.more .inner { display: grid; gap: 14px; }
+
+/* single call */
+.call-in { width: 100%; font: inherit; font-size: 0.92rem; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.call-err { font-size: 0.8rem; color: var(--dem); min-height: 0; }
+.call-err:empty { display: none; }
+.card.single { border-color: var(--accent); }
+.single-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.single-head h3 { font-size: 1.4rem; }
+.single-meta { color: var(--ink2); font-size: 0.95rem; }
+.single-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.sstep { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; background: var(--surface); }
+.sstep .n { font: 600 0.75rem var(--f-mono); color: var(--accent); }
+.sstep .lab { font-size: 0.85rem; color: var(--ink2); }
+.sstep .val { font: 600 1.45rem/1.15 var(--f-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sstep .sub { font-size: 0.78rem; color: var(--muted); }
+.sstep.res.neg { border-color: var(--dem); background: color-mix(in srgb, var(--dem) 7%, var(--surface)); }
+.sstep.res.pos { border-color: var(--des); background: color-mix(in srgb, var(--des) 7%, var(--surface)); }
+.sstep.res.neg .val { color: var(--dem); } .sstep.res.pos .val { color: var(--des); }
 
 /* What-if panel */
 .wi-controls { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; }
@@ -487,12 +506,28 @@ footer p { max-width: none; }
             <option value="wheat">Wheat</option>
           </select>
         </div>
+        <div class="ctl">
+          <label for="fCall">Single call (optional)</label>
+          <input id="fCall" class="call-in" type="text" list="callIds" placeholder="Type or pick a call ID, e.g. P1-0016" autocomplete="off" spellcheck="false">
+          <datalist id="callIds"></datalist>
+          <span class="call-err" id="callErr" role="alert"></span>
+        </div>
         <div class="row-btns">
           <button id="reset" type="button">Reset everything</button>
           <button id="copy" type="button">Copy results as CSV</button>
         </div>
         <div class="copied" id="copied" role="status"></div>
       </div>
+    </div>
+
+    <div id="singleOut" class="card single" hidden>
+      <div class="single-head">
+        <h3 id="singleTitle"></h3>
+        <button type="button" id="clearCall">Show all calls again</button>
+      </div>
+      <p class="single-meta" id="singleMeta"></p>
+      <div class="single-steps" id="singleSteps"></div>
+      <p class="note" id="singleNote"></p>
     </div>
 
     <div id="whatOut" class="stack">
@@ -686,13 +721,14 @@ footer p { max-width: none; }
 // Each call: {id, t (terminal), c (vessel class), m (commodity), used (counted laytime h),
 //             allowed (base allowed laytime h), dem (USD/day), des (USD/day)}
 function runModel(calls, p) {
-  p = Object.assign({ lm: 1, lo: 0, drm: 1, ratio: null, terminal: "all", vclass: "all", commodity: "all" }, p || {});
+  p = Object.assign({ lm: 1, lo: 0, drm: 1, ratio: null, terminal: "all", vclass: "all", commodity: "all", callId: "" }, p || {});
   var out = [];
   for (var i = 0; i < calls.length; i++) {
     var k = calls[i];
     if (p.terminal !== "all" && k.t !== p.terminal) continue;
     if (p.vclass !== "all" && k.c !== p.vclass) continue;
     if (p.commodity !== "all" && k.m !== p.commodity) continue;
+    if (p.callId && k.id !== p.callId) continue;
     var allowed = Math.max(k.allowed * p.lm + p.lo, 0);
     var dem = k.dem * p.drm;
     var des = p.ratio === null ? k.des * p.drm : dem * p.ratio;
@@ -1128,10 +1164,11 @@ var cap = function (v) { return v.charAt(0).toUpperCase() + v.slice(1); };
 var TERMS = { lm: { pct: 100, unit: "pct", min: 10, max: 300 }, drm: { pct: 100, unit: "pct", min: 10, max: 300 } };
 function params() {
   return { lm: TERMS.lm.pct / 100, drm: TERMS.drm.pct / 100,
-    terminal: $("fTerm").value, vclass: $("fClass").value, commodity: $("fComm").value };
+    terminal: $("fTerm").value, vclass: $("fClass").value, commodity: $("fComm").value, callId: SEL_CALL };
 }
+var SEL_CALL = "";
 function poolAvg(id) {   // average base value across the selected calls: hours of allowed laytime, or demurrage $ per hour
-  var pool = runModel(CALLS, { terminal: $("fTerm").value, vclass: $("fClass").value, commodity: $("fComm").value });
+  var pool = runModel(CALLS, { terminal: $("fTerm").value, vclass: $("fClass").value, commodity: $("fComm").value, callId: SEL_CALL });
   if (!pool.length) return null;
   var sum = pool.reduce(function (s, r) { return s + (id === "lm" ? r.k.allowed : r.k.dem / 24); }, 0);
   return sum / pool.length;
@@ -1224,7 +1261,10 @@ function update() {
   lastRows = rows;
   var empty = rows.length === 0;
   $("whatOut").hidden = empty; $("whatEmpty").hidden = !empty;
-  var pool = runModel(CALLS, { terminal: p.terminal, vclass: p.vclass, commodity: p.commodity });
+  var pool = runModel(CALLS, { terminal: p.terminal, vclass: p.vclass, commodity: p.commodity, callId: p.callId });
+  var one = !!p.callId && rows.length === 1;
+  $("singleOut").hidden = !one;
+  if (one) { $("whatOut").hidden = true; $("whatEmpty").hidden = true; }
   if (empty) { $("lmAvg").textContent = "no calls selected"; $("drmAvg").textContent = "no calls selected"; return; }
   var avgA = pool.reduce(function (s, r) { return s + r.k.allowed; }, 0) / pool.length * p.lm;
   var avgR = pool.reduce(function (s, r) { return s + r.k.dem; }, 0) / pool.length * p.drm;
@@ -1232,6 +1272,11 @@ function update() {
   $("drmAvg").textContent = TERMS.drm.unit === "abs" ? "= " + money(avgR) + " per day" : "avg " + money(avgR / 24) + " per hour";
   if (TERMS.lm.unit === "abs") $("lmAvg").textContent = fmtNum(TERMS.lm.pct, 1) + "% of contract";
   if (TERMS.drm.unit === "abs") $("drmAvg").textContent = fmtNum(TERMS.drm.pct, 1) + "% of contract (" + money(avgR) + "/day)";
+  if (one) {
+    if (TERMS.lm.unit !== "abs") $("lmAvg").textContent = avgA.toFixed(2) + " h for this call";
+    if (TERMS.drm.unit !== "abs") $("drmAvg").textContent = money(avgR) + " per day for this call";
+    renderSingle(rows[0], p); return;
+  }
 
   var st = summarize(rows), ref = summarize(pool);
   kpis($("kpiWhat"), st, ref);
@@ -1258,6 +1303,47 @@ function update() {
   drawRank($("rankWhat"), rows, "Net result of every call under the chosen terms");
   $("rankWhatNote").textContent = decileNote(rows) + " Median call " + money(st.p50) + "; worst call " + money(st.min) + ".";
 }
+function renderSingle(r, p) {
+  var k = r.k, base = runModel([k], {})[0];
+  var allowed = k.allowed * p.lm, rate = k.dem * p.drm, d = r.d, days = Math.abs(d) / 24;
+  var changed = Math.abs(p.lm - 1) > 1e-9 || Math.abs(p.drm - 1) > 1e-9;
+  $("singleTitle").textContent = "Call " + k.id;
+  $("singleMeta").textContent = k.c + " \u00b7 " + TERM[k.t] + " \u00b7 " + cap(k.m);
+  var pctTxt = function (x) { return fmtNum(x * 100, Math.round(x * 1000) % 10 ? 1 : 0) + "%"; };
+  var steps = [
+    { lab: "Counted laytime", val: k.used.toFixed(2) + " h", sub: "time actually used (held fixed)" },
+    { lab: "Allowed laytime", val: allowed.toFixed(2) + " h", sub: changed && p.lm !== 1 ? "contract " + k.allowed.toFixed(2) + " h \u00d7 " + pctTxt(p.lm) : "from the contract terms" },
+    { lab: d > 0 ? "Over the allowance" : "Under the allowance", val: (d > 0 ? "+" : "\u2212") + Math.abs(d).toFixed(2) + " h", sub: "= " + days.toFixed(3) + " days" },
+    { lab: d > 0 ? "Demurrage rate" : "Despatch rate", val: money(d > 0 ? rate : (r.k.des * p.drm)) + "/day", sub: changed && p.drm !== 1 ? "contract " + money(d > 0 ? k.dem : k.des) + " \u00d7 " + pctTxt(p.drm) : (d > 0 ? "from the contract" : "50% of the demurrage rate") },
+    { res: true, lab: d > 0 ? "Demurrage owed" : "Despatch earned", val: money(r.net), sub: d > 0 ? days.toFixed(3) + " days \u00d7 " + money(rate) + "/day" : days.toFixed(3) + " days \u00d7 " + money(r.k.des * p.drm) + "/day" }
+  ];
+  $("singleSteps").innerHTML = steps.map(function (st, i) {
+    return '<div class="sstep' + (st.res ? " res " + (r.net < 0 ? "neg" : "pos") : "") + '"><span class="n">' + (i + 1) + '</span><span class="lab">' + st.lab +
+      '</span><span class="val">' + st.val + '</span><span class="sub">' + st.sub + "</span></div>";
+  }).join("");
+  var diff = r.net - base.net;
+  $("singleNote").textContent = changed
+    ? "At the contract terms this call's result is " + money(base.net) + ". Under these terms it is " + money(r.net) + ", a change of " + signed(diff) + "."
+    : "These are the contract terms as supplied. Move the sliders or type a value to see how this call's result changes.";
+}
+var CALL_IDS = CALLS.map(function (k) { return k.id; });
+$("callIds").innerHTML = CALL_IDS.map(function (id) { return '<option value="' + id + '"></option>'; }).join("");
+function setCall(raw) {
+  var v = String(raw || "").trim().toUpperCase();
+  $("callErr").textContent = "";
+  if (!v) { SEL_CALL = ""; $("fCall").value = ""; update(); return; }
+  if (CALL_IDS.indexOf(v) < 0) { $("callErr").textContent = "No call with ID \u201c" + v + "\u201d. IDs run from P1-0001 to P1-0420."; return; }
+  SEL_CALL = v; $("fCall").value = v;
+  $("fTerm").value = "all"; $("fClass").value = "all"; $("fComm").value = "all";   // a single call overrides the group filters
+  update();
+}
+$("fCall").addEventListener("change", function () { setCall(this.value); });
+$("fCall").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); setCall(this.value); } });
+$("fCall").addEventListener("input", function () { if (CALL_IDS.indexOf(this.value.trim().toUpperCase()) >= 0) setCall(this.value); });
+$("clearCall").addEventListener("click", function () { setCall(""); });
+["fTerm", "fClass", "fComm"].forEach(function (id) {
+  $(id).addEventListener("input", function () { if (SEL_CALL) { SEL_CALL = ""; $("fCall").value = ""; $("callErr").textContent = ""; } });
+});
 ["fTerm", "fClass", "fComm", "groupBy"].forEach(function (id) { $(id).addEventListener("input", update); });
 ["lm", "drm"].forEach(function (id) {
   $(id).addEventListener("input", function () { TERMS[id].pct = Number($(id).value); $("valErr").textContent = ""; update(); });
@@ -1276,6 +1362,7 @@ function update() {
 $("showCI").addEventListener("change", function () { $("bpBox").classList.toggle("no-ci", !this.checked); $("ciGuide").hidden = !this.checked; });
 $("reset").addEventListener("click", function () {
   TERMS.lm.pct = 100; TERMS.drm.pct = 100; TERMS.lm.unit = "pct"; TERMS.drm.unit = "pct"; $("valErr").textContent = ""; $("fTerm").value = "all"; $("fClass").value = "all"; $("fComm").value = "all"; $("groupBy").value = "none";
+  SEL_CALL = ""; $("fCall").value = ""; $("callErr").textContent = "";
   update();
 });
 $("copy").addEventListener("click", function () {
