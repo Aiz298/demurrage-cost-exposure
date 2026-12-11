@@ -960,8 +960,24 @@ function drawRange(container, groups, opt) {
     var row = el("g", { "class": "row" }, s);
     var hit = el("rect", { x: 0, y: T + rowH * i, width: W - R, height: rowH, fill: "transparent" }, row);
     if (g.all) el("line", { x1: 0, x2: W - R, y1: T + rowH * i + 0.5, y2: T + rowH * i + 0.5, stroke: css("--muted"), "stroke-dasharray": "3 3" }, row);
-    el("text", { x: 0, y: cy - 2 * fz, "font-size": 14 * fz, "font-weight": g.all ? 600 : 500, fill: ink }, row, g.label);
-    el("text", { x: 0, y: cy + 14 * fz, "font-size": 11.5 * fz }, row, st.calls + " calls · mean " + money(st.mean));
+    // label: wrap onto one line per part (split at " · ") when it would run into the chart
+    var fs = 14 * fz, lh = fs * 1.2, room = L - 14;
+    var lab = el("text", { x: 0, y: cy - 2 * fz, "font-size": fs, "font-weight": g.all ? 600 : 500, fill: ink }, row, g.label);
+    var wid = function (t) {                    // widest line (a wrapped label is measured per line)
+      var parts = t.querySelectorAll("tspan"), list = parts.length ? Array.prototype.slice.call(parts) : [t];
+      return Math.max.apply(null, list.map(function (n) { return n.getComputedTextLength() || n.textContent.length * fs * 0.56; }));
+    };
+    var lines = [g.label];
+    if (wid(lab) > room && g.label.indexOf(" · ") > 0) {
+      lines = g.label.split(" · ").map(function (t, j, a) { return t + (j < a.length - 1 ? " ·" : ""); });
+      lab.textContent = "";
+      var y0 = cy - 2 * fz - (lines.length - 1) * lh / 2 - 7 * fz;
+      lab.setAttribute("y", y0);
+      lines.forEach(function (t, j) { var ts = el("tspan", { x: 0, dy: j ? lh : 0 }, lab); ts.textContent = t; });
+    }
+    while (wid(lab) > room && fs > 9) { fs -= 0.5; lab.setAttribute("font-size", fs); }
+    var subY = lines.length > 1 ? cy - 2 * fz - (lines.length - 1) * lh / 2 - 7 * fz + (lines.length - 1) * lh + 18 * fz : cy + 14 * fz;
+    el("text", { x: 0, y: subY, "font-size": 11.5 * fz }, row, st.calls + " calls · mean " + money(st.mean));
     if (tails) {
       el("line", { x1: x(st.p5), x2: x(st.p25), y1: cy, y2: cy, stroke: acc, "stroke-width": 2, "stroke-linecap": "round", "data-k": "p5" }, row);
       el("line", { x1: x(st.p75), x2: x(st.p95), y1: cy, y2: cy, stroke: acc, "stroke-width": 2, "stroke-linecap": "round", "data-k": "p95" }, row);
